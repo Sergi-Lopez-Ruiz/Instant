@@ -1,0 +1,33 @@
+name: Comprobar asistente Windows
+on:
+  push:
+    paths:
+      - '*.cmd'
+      - 'scripts/**'
+      - 'tests/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Comprobar el lanzador desde otra carpeta
+        shell: cmd
+        run: |
+          cd /d "%TEMP%"
+          call "%GITHUB_WORKSPACE%\Instant.cmd" --check
+      - name: Probar con una clave desechable y GitHub simulado
+        run: python -m unittest discover -s tests -v

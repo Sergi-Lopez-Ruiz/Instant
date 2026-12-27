@@ -23,7 +23,7 @@ openssl x509 -in Instant.pem -noout -fingerprint -sha256
 
 Compara la huella SHA-256 del firmante con la del certificado, ignorando separadores y mayúsculas. Confirma la huella inicial con el propietario por un canal independiente y consérvala. Un certificado autofirmado permite verificar continuidad de la clave. El nombre del certificado por sí solo no acredita una identidad civil.
 
-[Configuración de firma para el propietario](SIGNING.md)
+**Para el propietario en Windows** · Doble clic en [Instant.cmd](Instant.cmd) para gestionar las claves locales o en [Publicar.cmd](Publicar.cmd) para publicar. [Instrucciones y copia de seguridad](SIGNING.md).
 
 ## Compilación de prueba
 
