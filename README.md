@@ -10,7 +10,22 @@ Una foto con dos pulsaciones del botón lateral. Prototipo para Android 10 o sup
 
 La app muestra un aviso durante la captura, sin visor. Solo usa la cámara en primer plano. El teléfono puede pedir desbloqueo. No escucha los botones de volumen ni requiere accesibilidad. La actividad de inicio es pública, así que abrirla desde otra aplicación también puede provocar una foto. No concede acceso a las fotos a quien la abre.
 
-## Compilación
+## Versión estable y verificación
+
+Busca **Instant.apk** en [Releases](https://github.com/Sergi-Lopez-Ruiz/Instant/releases). Hasta la primera publicación solo hay pruebas. El APK de depuración usa otro certificado y hay que desinstalarlo antes de instalar el estable.
+
+Cada publicación incluye el certificado X.509 (`Instant.pem`), la clave pública (`Instant-public.pem`), la huella SHA-256 del certificado y `SHA256SUMS`. Verifica el APK con las herramientas del SDK de Android.
+
+```sh
+apksigner verify --verbose --print-certs Instant.apk
+openssl x509 -in Instant.pem -noout -fingerprint -sha256
+```
+
+Compara la huella SHA-256 del firmante con la del certificado, ignorando separadores y mayúsculas. Confirma la huella inicial con el propietario por un canal independiente y consérvala. Un certificado autofirmado permite verificar continuidad de la clave. El nombre del certificado por sí solo no acredita una identidad civil.
+
+[Configuración de firma para el propietario](SIGNING.md)
+
+## Compilación de prueba
 
 En [Actions](https://github.com/Sergi-Lopez-Ruiz/Instant/actions/workflows/android.yml), abre una ejecución de **Instant APK** y busca el artefacto **Instant-debug**. Extrae el APK del ZIP. Es una compilación de prueba. La firma de depuración puede cambiar entre ejecuciones y obligar a desinstalar la versión anterior.
 
@@ -24,3 +39,4 @@ En local, con JDK 17, Android SDK 35 y Gradle 8.11.1, ejecuta `gradle assembleDe
 - Medir la nitidez y la exposición con poca luz. CameraX usa Camera2 y prioriza latencia. Todavía no hay resultados en hardware.
 
 Sin permiso de Internet, sin servicios en segundo plano y sin claves de firma en el repositorio.
+
