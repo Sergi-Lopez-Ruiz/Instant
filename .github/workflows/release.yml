@@ -1,0 +1,106 @@
+name: Instant Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - run: gradle --no-daemon assembleRelease lintRelease
+      - name: Prepare unsigned build
+        run: |
+          set -euo pipefail
+          mkdir stage
+          cp build/outputs/apk/release/*-unsigned.apk stage/unsigned.apk
+          jq -er '.elements[0].versionName' build/outputs/apk/release/output-metadata.json > stage/version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned
+          path: stage/
+          retention-days: 1
+  sign:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned
+      - name: Sign, verify certificate and prepare public files
+        env:
+          SIGNING_STORE: ${{ github.event_name == 'workflow_dispatch' && secrets.INSTANT_STORE_B64 || '' }}
+          SIGNING_PASS: ${{ github.event_name == 'workflow_dispatch' && secrets.INSTANT_STORE_PASSWORD || '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          store="$dir/instant.p12"
+          mkdir public
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            test -n "$SIGNING_PASS" && test -n "$SIGNING_STORE" || { echo "Missing Instant secrets"; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/contents/signing/Instant.pem?ref=$GITHUB_SHA" --jq .content | base64 -d > "$dir/expected.pem"
+            printf '%s' "$SIGNING_STORE" | base64 -d > "$store"
+          else
+            export SIGNING_PASS="$(openssl rand -hex 32)"
+            keytool -genkeypair -alias instant -keystore "$store" -storetype PKCS12 -storepass:env SIGNING_PASS -keyalg RSA -keysize 3072 -validity 10 -dname "CN=Temporary test only"
+          fi
+          unset SIGNING_STORE GH_TOKEN
+          keytool -exportcert -alias instant -keystore "$store" -storepass:env SIGNING_PASS -rfc > public/Instant.pem
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            cmp <(openssl x509 -in "$dir/expected.pem" -outform DER) <(openssl x509 -in public/Instant.pem -outform DER)
+          fi
+          openssl x509 -in public/Instant.pem -pubkey -noout > public/Instant-public.pem
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$store" --ks-key-alias instant --ks-pass env:SIGNING_PASS --out public/Instant.apk unsigned.apk
+          unset SIGNING_PASS
+          "$signer" verify --verbose --print-certs public/Instant.apk > "$dir/report"
+          cat "$dir/report"
+          openssl x509 -in public/Instant.pem -outform DER | sha256sum | cut -d' ' -f1 > public/certificate.sha256
+          grep -Fxi "Signer #1 certificate SHA-256 digest: $(cat public/certificate.sha256)" "$dir/report"
+          rm -f public/Instant.apk.idsig
+          cd public
+          sha256sum Instant.apk Instant.pem Instant-public.pem > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cp ../version .
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: verified
+          path: public/
+  publish:
+    needs: sign
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+          v=$(cat version)
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release create "v$v" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Instant $v" \
+            --notes "Android APK · SHA-256 del certificado: $(cat certificate.sha256)" \
+            Instant.apk Instant.pem Instant-public.pem certificate.sha256 SHA256SUMS

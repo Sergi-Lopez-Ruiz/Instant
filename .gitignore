@@ -5,3 +5,8 @@ local.properties
 *.jks
 *.keystore
 .kotlin/
+*.p12
+*.pfx
+*.key
+.env
+__pycache__/
